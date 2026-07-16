@@ -1,0 +1,844 @@
+MA NGUON SPRING BOOT - MODULE DANG KY MO TAI KHOAN eKYC
+=========================================================
+
+----- Architecture Diagram (Mermaid) -----
+
+```mermaid
+graph TD
+    Client((Mobile App / Web)) -->|HTTP POST /api/v1/register| Controller
+    Controller -->|RegistrationRequest| Service
+    Service -->|Goi ham luu| Repository
+    Repository -->|JPA/Hibernate| Database[(PostgreSQL)]
+    Service -->|Kiem tra ton tai| Repository
+    Repository -->|findByPhone/findByEmail| Database
+    Service -->|Sinh accountNumber| Service
+    Controller -->|RegistrationResponse| Client
+    Controller -->|Ngoai le| GlobalHandler
+    GlobalHandler -->|ErrorResponse| Client
+
+    subgraph "Spring Boot Application"
+        Controller[CustomerController]
+        Service[CustomerServiceImpl]
+        Repository[CustomerRepository]
+        GlobalHandler[GlobalExceptionHandler]
+    end
+
+    subgraph "Data"
+        Database
+    end
+```
+
+----- 1. Entity: Customer.java -----
+Package: com.abcbank.ekyc.entity
+
+```java
+package com.abcbank.ekyc.entity;
+
+import jakarta.persistence.*;
+import java.time.LocalDateTime;
+
+/**
+ * Entity dai dien cho khach hang dang ky tai khoan eKYC.
+ * Luu tru thong tin co ban va trang thai xu ly.
+ */
+@Entity
+@Table(name = "customers", uniqueConstraints = {
+    @UniqueConstraint(columnNames = "phone", name = "uk_phone"),
+    @UniqueConstraint(columnNames = "email", name = "uk_email"),
+    @UniqueConstraint(columnNames = "citizen_id", name = "uk_citizen_id")
+})
+public class Customer {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "id", length = 36, nullable = false, updatable = false)
+    private String id;
+
+    @Column(name = "full_name", length = 100, nullable = false)
+    private String fullName;
+
+    @Column(name = "phone", length = 15, nullable = false, unique = true)
+    private String phone;
+
+    @Column(name = "email", length = 100, nullable = false, unique = true)
+    private String email;
+
+    @Column(name = "citizen_id", length = 12, nullable = false, unique = true)
+    private String citizenId;
+
+    @Column(name = "account_number", length = 20, unique = true)
+    private String accountNumber;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", length = 20, nullable = false)
+    private AccountStatus status;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        createdAt = LocalDateTime.now();
+        updatedAt = LocalDateTime.now();
+        if (status == null) {
+            status = AccountStatus.PENDING;
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = LocalDateTime.now();
+    }
+
+    public Customer() {}
+
+    public Customer(String fullName, String phone, String email, String citizenId) {
+        this.fullName = fullName;
+        this.phone = phone;
+        this.email = email;
+        this.citizenId = citizenId;
+    }
+
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getCitizenId() { return citizenId; }
+    public void setCitizenId(String citizenId) { this.citizenId = citizenId; }
+    public String getAccountNumber() { return accountNumber; }
+    public void setAccountNumber(String accountNumber) { this.accountNumber = accountNumber; }
+    public AccountStatus getStatus() { return status; }
+    public void setStatus(AccountStatus status) { this.status = status; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+}
+```
+
+----- 2. Enum: AccountStatus.java -----
+Package: com.abcbank.ekyc.enums
+
+```java
+package com.abcbank.ekyc.enums;
+
+/**
+ * Trang thai cua tai khoan trong qua trinh dang ky eKYC.
+ * PENDING: Dang cho xu ly hoac duyet
+ * ACTIVE: Da duoc kich hoat
+ * REJECTED: Bi tu choi
+ */
+public enum AccountStatus {
+    PENDING,
+    ACTIVE,
+    REJECTED
+}
+```
+
+----- 3. DTO: RegistrationRequest.java -----
+Package: com.abcbank.ekyc.dto
+
+```java
+package com.abcbank.ekyc.dto;
+
+import jakarta.validation.constraints.*;
+import com.abcbank.ekyc.validation.ValidPhoneVietnam;
+import com.abcbank.ekyc.validation.ValidCitizenId;
+
+/**
+ * DTO yeu cau dang ky tai khoan tu client.
+ * Bao gom cac truong bat buoc: ho ten, so dien thoai, email, so CCCD.
+ */
+public class RegistrationRequest {
+
+    @NotBlank(message = "Ho ten khong duoc de trong")
+    @Size(min = 2, max = 100, message = "Ho ten phai tu 2 den 100 ky tu")
+    @Pattern(regexp = "^[a-zA-Z\\p{L}\\s]+$", message = "Ho ten chi duoc chua chu cai va khoang trang")
+    private String fullName;
+
+    @NotBlank(message = "So dien thoai khong duoc de trong")
+    @ValidPhoneVietnam
+    private String phone;
+
+    @NotBlank(message = "Email khong duoc de trong")
+    @Email(message = "Email khong dung dinh dang")
+    @Size(max = 100, message = "Email khong duoc qua 100 ky tu")
+    private String email;
+
+    @NotBlank(message = "So CCCD khong duoc de trong")
+    @ValidCitizenId
+    private String citizenId;
+
+    public RegistrationRequest() {}
+
+    public RegistrationRequest(String fullName, String phone, String email, String citizenId) {
+        this.fullName = fullName;
+        this.phone = phone;
+        this.email = email;
+        this.citizenId = citizenId;
+    }
+
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getCitizenId() { return citizenId; }
+    public void setCitizenId(String citizenId) { this.citizenId = citizenId; }
+}
+```
+
+----- 4. DTO: RegistrationResponse.java -----
+Package: com.abcbank.ekyc.dto
+
+```java
+package com.abcbank.ekyc.dto;
+
+/**
+ * DTO phan hoi ket qua dang ky tai khoan.
+ * Tra ve cho client thong tin tai khoan vua duoc tao.
+ */
+public class RegistrationResponse {
+
+    private String accountId;
+    private String accountNumber;
+    private String status;
+    private String message;
+
+    public RegistrationResponse() {}
+
+    public RegistrationResponse(String accountId, String accountNumber, String status, String message) {
+        this.accountId = accountId;
+        this.accountNumber = accountNumber;
+        this.status = status;
+        this.message = message;
+    }
+
+    public String getAccountId() { return accountId; }
+    public void setAccountId(String accountId) { this.accountId = accountId; }
+    public String getAccountNumber() { return accountNumber; }
+    public void setAccountNumber(String accountNumber) { this.accountNumber = accountNumber; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public String getMessage() { return message; }
+    public void setMessage(String message) { this.message = message; }
+}
+```
+
+----- 5. DTO: ErrorResponse.java -----
+Package: com.abcbank.ekyc.dto
+
+```java
+package com.abcbank.ekyc.dto;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * DTO chua thong tin loi tra ve cho client.
+ */
+public class ErrorResponse {
+
+    private int status;
+    private String error;
+    private String message;
+    private LocalDateTime timestamp;
+    private List<String> details;
+
+    public ErrorResponse() {
+        this.timestamp = LocalDateTime.now();
+    }
+
+    public ErrorResponse(int status, String error, String message, List<String> details) {
+        this.status = status;
+        this.error = error;
+        this.message = message;
+        this.timestamp = LocalDateTime.now();
+        this.details = details;
+    }
+
+    public int getStatus() { return status; }
+    public void setStatus(int status) { this.status = status; }
+    public String getError() { return error; }
+    public void setError(String error) { this.error = error; }
+    public String getMessage() { return message; }
+    public void setMessage(String message) { this.message = message; }
+    public LocalDateTime getTimestamp() { return timestamp; }
+    public List<String> getDetails() { return details; }
+    public void setDetails(List<String> details) { this.details = details; }
+}
+```
+
+----- 6. Validation Annotation: ValidPhoneVietnam.java -----
+Package: com.abcbank.ekyc.validation
+
+```java
+package com.abcbank.ekyc.validation;
+
+import jakarta.validation.Constraint;
+import jakarta.validation.Payload;
+import java.lang.annotation.*;
+
+/**
+ * Annotation kiem tra dinh dang so dien thoai Viet Nam.
+ * So dien thoai phai bat dau bang 03, 05, 07, 08, 09 va co 10 chu so.
+ */
+@Target({ElementType.FIELD, ElementType.PARAMETER})
+@Retention(RetentionPolicy.RUNTIME)
+@Constraint(validatedBy = PhoneVietnamValidator.class)
+@Documented
+public @interface ValidPhoneVietnam {
+    String message() default "So dien thoai khong dung dinh dang Viet Nam (10 so, bat dau bang 03/05/07/08/09)";
+    Class<?>[] groups() default {};
+    Class<? extends Payload>[] payload() default {};
+}
+```
+
+----- 7. Validation: PhoneVietnamValidator.java -----
+Package: com.abcbank.ekyc.validation
+
+```java
+package com.abcbank.ekyc.validation;
+
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
+
+/**
+ * Validator cho so dien thoai Viet Nam.
+ * Chap nhan cac dau so: 03, 05, 07, 08, 09, tong cong 10 chu so.
+ */
+public class PhoneVietnamValidator implements ConstraintValidator<ValidPhoneVietnam, String> {
+
+    private static final String PHONE_PATTERN = "^(03|05|07|08|09)\\d{8}$";
+
+    @Override
+    public boolean isValid(String phone, ConstraintValidatorContext context) {
+        if (phone == null || phone.isBlank()) {
+            return false;
+        }
+        // Loai bo khoang trang va dau gach ngang truoc khi kiem tra
+        String cleaned = phone.trim().replaceAll("[\\s-]", "");
+        return cleaned.matches(PHONE_PATTERN);
+    }
+}
+```
+
+----- 8. Validation Annotation: ValidCitizenId.java -----
+Package: com.abcbank.ekyc.validation
+
+```java
+package com.abcbank.ekyc.validation;
+
+import jakarta.validation.Constraint;
+import jakarta.validation.Payload;
+import java.lang.annotation.*;
+
+/**
+ * Annotation kiem tra dinh dang so CCCD 12 chu so.
+ */
+@Target({ElementType.FIELD, ElementType.PARAMETER})
+@Retention(RetentionPolicy.RUNTIME)
+@Constraint(validatedBy = CitizenIdValidator.class)
+@Documented
+public @interface ValidCitizenId {
+    String message() default "So CCCD phai gom dung 12 chu so";
+    Class<?>[] groups() default {};
+    Class<? extends Payload>[] payload() default {};
+}
+```
+
+----- 9. Validation: CitizenIdValidator.java -----
+Package: com.abcbank.ekyc.validation
+
+```java
+package com.abcbank.ekyc.validation;
+
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
+
+/**
+ * Validator cho so CCCD 12 chu so.
+ */
+public class CitizenIdValidator implements ConstraintValidator<ValidCitizenId, String> {
+
+    private static final String CITIZEN_ID_PATTERN = "^\\d{12}$";
+
+    @Override
+    public boolean isValid(String citizenId, ConstraintValidatorContext context) {
+        if (citizenId == null || citizenId.isBlank()) {
+            return false;
+        }
+        return citizenId.trim().matches(CITIZEN_ID_PATTERN);
+    }
+}
+```
+
+----- 10. Repository: CustomerRepository.java -----
+Package: com.abcbank.ekyc.repository
+
+```java
+package com.abcbank.ekyc.repository;
+
+import com.abcbank.ekyc.entity.Customer;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+import java.util.Optional;
+
+/**
+ * Repository cho entity Customer.
+ * Cung cap cac phuong thuc truy van co ban va kiem tra ton tai.
+ */
+@Repository
+public interface CustomerRepository extends JpaRepository<Customer, String> {
+
+    /**
+     * Tim khach hang theo so dien thoai.
+     */
+    Optional<Customer> findByPhone(String phone);
+
+    /**
+     * Tim khach hang theo email.
+     */
+    Optional<Customer> findByEmail(String email);
+
+    /**
+     * Tim khach hang theo so CCCD.
+     */
+    Optional<Customer> findByCitizenId(String citizenId);
+
+    /**
+     * Kiem tra so dien thoai da ton tai chua.
+     */
+    boolean existsByPhone(String phone);
+
+    /**
+     * Kiem tra email da ton tai chua.
+     */
+    boolean existsByEmail(String email);
+
+    /**
+     * Kiem tra so CCCD da ton tai chua.
+     */
+    boolean existsByCitizenId(String citizenId);
+}
+```
+
+----- 11. Service Interface: CustomerService.java -----
+Package: com.abcbank.ekyc.service
+
+```java
+package com.abcbank.ekyc.service;
+
+import com.abcbank.ekyc.dto.RegistrationRequest;
+import com.abcbank.ekyc.dto.RegistrationResponse;
+
+/**
+ * Interface dich vu cho chuc nang dang ky tai khoan eKYC.
+ * Dinh nghia cac phuong thuc xu ly nghiep vu dang ky.
+ */
+public interface CustomerService {
+
+    /**
+     * Dang ky tai khoan moi cho khach hang.
+     * Thuc hien kiem tra tinh hop le, kiem tra trung lap,
+     * sinh so tai khoan va luu vao co so du lieu.
+     *
+     * @param request Thong tin dang ky tu client
+     * @return RegistrationResponse chua thong tin tai khoan da tao
+     */
+    RegistrationResponse register(RegistrationRequest request);
+}
+```
+
+----- 12. Service Impl: CustomerServiceImpl.java -----
+Package: com.abcbank.ekyc.service.impl
+
+```java
+package com.abcbank.ekyc.service.impl;
+
+import com.abcbank.ekyc.dto.RegistrationRequest;
+import com.abcbank.ekyc.dto.RegistrationResponse;
+import com.abcbank.ekyc.entity.Customer;
+import com.abcbank.ekyc.enums.AccountStatus;
+import com.abcbank.ekyc.exception.DuplicateResourceException;
+import com.abcbank.ekyc.repository.CustomerRepository;
+import com.abcbank.ekyc.service.CustomerService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.security.SecureRandom;
+import java.util.Random;
+
+/**
+ * Implementation cua CustomerService.
+ * Xu ly toan bo logic nghiep vu dang ky tai khoan eKYC.
+ */
+@Service
+@Transactional
+public class CustomerServiceImpl implements CustomerService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerServiceImpl.class);
+    private static final Random RANDOM = new SecureRandom();
+
+    private final CustomerRepository customerRepository;
+
+    public CustomerServiceImpl(CustomerRepository customerRepository) {
+        this.customerRepository = customerRepository;
+    }
+
+    @Override
+    public RegistrationResponse register(RegistrationRequest request) {
+        log.info("Bat dau dang ky tai khoan cho so dien thoai: {}", request.getPhone());
+
+        // Kiem tra so dien thoai da ton tai trong he thong
+        if (customerRepository.existsByPhone(request.getPhone())) {
+            log.warn("So dien thoai {} da duoc dang ky", request.getPhone());
+            throw new DuplicateResourceException("phone", "So dien thoai da duoc dang ky trong he thong");
+        }
+
+        // Kiem tra email da ton tai trong he thong
+        if (customerRepository.existsByEmail(request.getEmail())) {
+            log.warn("Email {} da duoc dang ky", request.getEmail());
+            throw new DuplicateResourceException("email", "Email da duoc dang ky trong he thong");
+        }
+
+        // Kiem tra so CCCD da ton tai trong he thong
+        if (customerRepository.existsByCitizenId(request.getCitizenId())) {
+            log.warn("So CCCD {} da duoc dang ky", request.getCitizenId());
+            throw new DuplicateResourceException("citizenId", "So CCCD da duoc dang ky trong he thong");
+        }
+
+        // Tao entity Customer tu request
+        Customer customer = new Customer();
+        customer.setFullName(request.getFullName().trim());
+        customer.setPhone(request.getPhone().trim());
+        customer.setEmail(request.getEmail().trim().toLowerCase());
+        customer.setCitizenId(request.getCitizenId().trim());
+        customer.setStatus(AccountStatus.PENDING);
+
+        // Sinh so tai khoan ngau nhien: 3 chu so dau la ma ngan hang + 13 chu so ngau nhien
+        String accountNumber = generateAccountNumber();
+        customer.setAccountNumber(accountNumber);
+
+        // Luu vao database
+        Customer saved = customerRepository.save(customer);
+        log.info("Dang ky tai khoan thanh cong cho customerId: {}, accountNumber: {}", saved.getId(), accountNumber);
+
+        // Tra ve response
+        return new RegistrationResponse(
+            saved.getId(),
+            saved.getAccountNumber(),
+            saved.getStatus().name(),
+            "Dang ky tai khoan thanh cong, tai khoan dang cho duyet"
+        );
+    }
+
+    /**
+     * Sinh so tai khoan ngan hang voi format: ABB + 13 chu so ngau nhien.
+     * Vi du: ABB1234567890123
+     */
+    private String generateAccountNumber() {
+        // Sinh 13 chu so ngau nhien
+        long randomPart = Math.abs(RANDOM.nextLong() % 1_000_000_000_000L);
+        return String.format("ABB%013d", randomPart);
+    }
+}
+```
+
+----- 13. Controller: CustomerController.java -----
+Package: com.abcbank.ekyc.controller
+
+```java
+package com.abcbank.ekyc.controller;
+
+import com.abcbank.ekyc.dto.RegistrationRequest;
+import com.abcbank.ekyc.dto.RegistrationResponse;
+import com.abcbank.ekyc.service.CustomerService;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Controller tiep nhan yeu cau dang ky tai khoan eKYC tu client.
+ * Cung cap API endpoint cho module dang ky.
+ */
+@RestController
+@RequestMapping("/api/v1/customers")
+public class CustomerController {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerController.class);
+    private final CustomerService customerService;
+
+    public CustomerController(CustomerService customerService) {
+        this.customerService = customerService;
+    }
+
+    /**
+     * API dang ky tai khoan moi.
+     * Endpoint: POST /api/v1/customers/register
+     *
+     * @param request Thong tin dang ky tu body request (JSON)
+     * @return Thong tin tai khoan vua duoc tao
+     */
+    @PostMapping("/register")
+    public ResponseEntity<RegistrationResponse> register(@Valid @RequestBody RegistrationRequest request) {
+        log.info("Nhan yeu cau dang ky tu: {}", request.getPhone());
+        RegistrationResponse response = customerService.register(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+}
+```
+
+----- 14. Exception: DuplicateResourceException.java -----
+Package: com.abcbank.ekyc.exception
+
+```java
+package com.abcbank.ekyc.exception;
+
+/**
+ * Exception cho truong hop du lieu bi trung lap.
+ * Vi du: so dien thoai, email, CCCD da ton tai trong he thong.
+ */
+public class DuplicateResourceException extends RuntimeException {
+
+    private final String field;
+    private final String message;
+
+    public DuplicateResourceException(String field, String message) {
+        super(message);
+        this.field = field;
+        this.message = message;
+    }
+
+    public String getField() { return field; }
+    @Override
+    public String getMessage() { return message; }
+}
+```
+
+----- 15. GlobalExceptionHandler.java -----
+Package: com.abcbank.ekyc.exception
+
+```java
+package com.abcbank.ekyc.exception;
+
+import com.abcbank.ekyc.dto.ErrorResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * Global exception handler cho toan bo he thong.
+ * Xu ly cac ngoai le va tra ve response co cau truc thong nhat.
+ */
+@ControllerAdvice
+public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    /**
+     * Xu ly loi validation tu @Valid.
+     * Tra ve danh sach chi tiet cac truong bi loi.
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidationExceptions(MethodArgumentNotValidException ex) {
+        List<String> details = ex.getBindingResult().getAllErrors().stream()
+            .map(error -> {
+                String fieldName = ((FieldError) error).getField();
+                String errorMessage = error.getDefaultMessage();
+                return fieldName + ": " + errorMessage;
+            })
+            .collect(Collectors.toList());
+
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.BAD_REQUEST.value(),
+            "Validation Failed",
+            "Du lieu dau vao khong hop le",
+            details
+        );
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    /**
+     * Xu ly loi trung lap du lieu.
+     */
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateResource(DuplicateResourceException ex) {
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.CONFLICT.value(),
+            "Duplicate Resource",
+            ex.getMessage(),
+            List.of("Truong bi trung: " + ex.getField())
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
+    }
+
+    /**
+     * Xu ly loi tong quat khong duoc du doan truoc.
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleGenericException(Exception ex) {
+        log.error("Loi he thong khong mong muon: ", ex);
+        ErrorResponse error = new ErrorResponse(
+            HttpStatus.INTERNAL_SERVER_ERROR.value(),
+            "Internal Server Error",
+            "Da xay ra loi he thong, vui long thu lai sau",
+            List.of(ex.getMessage())
+        );
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+    }
+}
+```
+
+----- 16. application.yml -----
+File: src/main/resources/application.yml
+
+```yaml
+server:
+  port: 8080
+  servlet:
+    context-path: /ekyc
+
+spring:
+  application:
+    name: ekyc-service
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/ekyc_db
+    username: ekyc_user
+    password: ${DB_PASSWORD:ekyc_secret}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      idle-timeout: 300000
+      connection-timeout: 20000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+    open-in-view: false
+
+logging:
+  level:
+    root: INFO
+    com.abcbank.ekyc: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# Cau hinh rieng cho he thong eKYC
+ekyc:
+  security:
+    jwt-secret: ${JWT_SECRET:your-secret-key-change-in-production}
+    jwt-expiration: 3600000
+  validation:
+    face-match-threshold: 75
+    liveness-enabled: true
+  account:
+    prefix: "ABB"
+    number-length: 13
+```
+
+----- 17. pom.xml -----
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.4</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.abcbank</groupId>
+    <artifactId>ekyc-service</artifactId>
+    <version>1.0.0</version>
+    <name>ekyc-service</name>
+    <description>ABC Bank eKYC Registration Service</description>
+
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+```
+
+----- 18. Main Application: EkycApplication.java -----
+Package: com.abcbank.ekyc
+
+```java
+package com.abcbank.ekyc;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+/**
+ * Ung dung chinh khoi dong Spring Boot cho he thong eKYC ABC Bank.
+ */
+@SpringBootApplication
+public class EkycApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(EkycApplication.class, args);
+    }
+}
+```

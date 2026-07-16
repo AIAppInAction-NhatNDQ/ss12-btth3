@@ -1,0 +1,37 @@
+BÀI TẬP 03: SINH MA NGUON API SPRING BOOT TU TAI LIEU SRS
+
+==================== PROMPT SINH CODE ====================
+
+Ban hay dong vai mot Senior Backend Developer co 8 nam kinh nghiem trong phat trien he thong tai chinh - ngan hang. Toi can ban sinh ma nguon Java Spring Boot cho module Dang ky mo tai khoan co ban cua he thong eKYC.
+
+Thong tin chuc nang tu tai lieu SRS:
+- Chuc nang: Dang ky thong tin co ban de bat dau tao ho so eKYC
+- Input (Request): fullName, phone, email, citizenId
+- Output (Response): accountId, accountNumber, status (PENDING/ACTIVE)
+- Validation: fullName khong duoc trong, chi chu cai; phone phai la so dien thoai Viet Nam; email phai dung dinh dang; citizenId phai dung 12 chu so
+
+Yeu cau ky thuat:
+1. Ngon ngu: Java 17, Spring Boot 3.x, Maven
+2. Kien truc 3 lop: Controller - Service (Interface + Impl) - Repository/Entity
+3. Su dung JPA/Hibernate voi PostgreSQL
+4. Data Validation: @NotBlank, @Email, @Pattern cho citizenId
+5. Xu ly ngoai le: Global Exception Handler (@ControllerAdvice)
+6. JavaDoc cho cac class va method
+7. Comment tieng Viet trong cac doan logic xu ly
+8. Cau truc package: com.abcbank.ekyc
+
+Cac class can sinh:
+1. Entity: Customer.java - entity khach hang
+2. DTO: RegistrationRequest.java - request DTO
+3. DTO: RegistrationResponse.java - response DTO
+4. Repository: CustomerRepository.java
+5. Service Interface: CustomerService.java
+6. Service Impl: CustomerServiceImpl.java
+7. Controller: CustomerController.java
+8. Exception: GlobalExceptionHandler.java, InvalidInputException.java
+9. Enum: AccountStatus.java (PENDING, ACTIVE, REJECTED)
+10. application.yml - cau hinh Spring Boot
+
+Bonus: Hay sinh ma Mermaid mo ta Architecture Diagram cua he thong (Client -> Controller -> Service -> Repository -> Database).
+
+Hay sinh toan bo ma nguon, dat chat luong san xuat (production-ready), bao mat, va co kha nang mo rong.
